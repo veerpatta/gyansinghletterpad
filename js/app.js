@@ -6,12 +6,13 @@
    ═══════════════════════════════════════════════════════════════ */
 
 import { state, load, save, current, newLetter, openLetter, removeLetter,
-         duplicateLetter, touch, isEmpty, exportJSON, importJSON, assets,
-         VERSION } from './store.js';
+         duplicateLetter, togglePin, touch, isEmpty, exportJSON, importJSON,
+         assets, VERSION } from './store.js';
 import { layout, mirror } from './render.js';
 import * as PDF from './pdf.js';
 import { Voice, supported as voiceOK } from './voice.js';
-import { parseDict, splitLines, preview, shortDate, BULLET } from './format.js';
+import { parseDict, splitLines, preview, shortDate, toLatin, nextNumMark,
+         BULLET } from './format.js';
 import { SNIPPETS, TEMPLATES, VOICE_HELP, CC_DEFAULT } from './templates.js';
 import { t, setUILang, applyI18n, uiLang } from './i18n.js';
 
@@ -20,6 +21,7 @@ const $$ = s => [...document.querySelectorAll(s)];
 
 const capture = $('#capture'), sheet = $('#sheet');
 const stage = $('#stage'), stagewrap = $('#stagewrap');
+const miniSheet = $('#miniSheet'), miniStage = $('#miniStage');
 
 const F = {
   kramank: $('#fKramank'), dinank: $('#fDinank'), to: $('#fTo'),
@@ -28,7 +30,7 @@ const F = {
 };
 const TEXTAREAS = [F.to, F.subject, F.body, F.cc];
 
-let headerSrc = null, photoSrc = null, logoSrc = null;
+let headerSrc = null, photoSrc = null, logoSrc = null, signSrc = null;
 let target = F.body;
 
 /** Language of the letter being edited (not of the interface). */
@@ -58,8 +60,9 @@ function grow(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight 
 function fire(el) { el.dispatchEvent(new Event('input', { bubbles: true })); }
 
 const opts = () => ({
-  headerSrc, photoSrc, logoSrc,
+  headerSrc, photoSrc, logoSrc, signSrc,
   headerH: state.settings.headerH,
+  signH: state.settings.signH,
   devDigits: state.settings.devDigits,
   hiQ: state.settings.hiQ,
   lang: LL(),
@@ -74,11 +77,50 @@ function draw() {
   clearTimeout(renderT);
   const L = current();
   if (!L) return;
-  const { pages } = layout(capture, L, opts());
+  const { pages, size } = layout(capture, L, opts());
   mirror(capture, sheet);
   $('#pagePill').textContent = pages.length > 1 ? t('page.n', { n: pages.length }) : t('page.one');
   fitStage();
+  drawPreview(pages.length, size);
 }
+
+/* ── live preview inside लिखें ──────────────────────────────────
+   The layout pass above already ran, for whichever tab is showing, so this
+   costs one more clone of the finished pages — no second auto-fit. */
+
+function drawPreview(nPages, size) {
+  if (!state.settings.showPreview) return;
+  mirror(capture, miniSheet);
+  fitMini();
+
+  const note = $('#prevNote');
+  const msg = nPages > 1 ? t('prev.pages', { n: nPages })
+            : size <= 14  ? t('prev.small')
+            : '';
+  note.textContent = msg;
+  note.hidden = !msg;
+}
+
+function fitMini() {
+  const page = miniSheet.firstElementChild;
+  // the लिखें tab is display:none while another tab is up, so it measures zero
+  if (!page || !miniStage.clientWidth) return;
+  const s = miniStage.clientWidth / page.offsetWidth;
+  // transforms do not affect layout, so this is the full unscaled stack
+  const total = miniSheet.offsetHeight;
+  miniSheet.style.transform = `scale(${s})`;
+  miniStage.style.height = total * s + 'px';   // all pages, not just the first
+}
+
+function setPreview(on) {
+  state.settings.showPreview = on;
+  $('#prevCard').classList.toggle('is-off', !on);
+  $('#btnPrevToggle').textContent = t(on ? 'prev.hide' : 'prev.show');
+  save();
+  if (on) draw();
+}
+$('#btnPrevToggle').addEventListener('click', () => setPreview(!state.settings.showPreview));
+miniStage.addEventListener('click', () => go('view'));
 
 function fitStage() {
   const page = sheet.firstElementChild;
@@ -106,6 +148,7 @@ function fillForm() {
   $('#btnSubject').textContent = t(L.showSubject ? 'btn.rmSubject' : 'btn.addSubject');
   $$('#segLang .seg__b').forEach(b => b.classList.toggle('is-on', b.dataset.lang === L.lang));
   $('#micTarget').textContent = targetName();   // follows the app language too
+  $('#btnPrevToggle').textContent = t(state.settings.showPreview ? 'prev.hide' : 'prev.show');
   TEXTAREAS.forEach(grow);
   buildChips();
   head();
@@ -165,26 +208,49 @@ TEXTAREAS.forEach(el => el.addEventListener('focus', () => setTarget(el)));
 
 /* ── undo (mobile has no Ctrl+Z, and dictation does go wrong) ── */
 
-let undoStack = [], undoT = 0, undoLock = false;
+let undoStack = [], redoStack = [], undoT = 0, undoLock = false;
 function pushUndo(v) {
   if (undoLock) return;
+  redoStack = [];                        // a fresh edit ends the redo trail
   clearTimeout(undoT);
   undoT = setTimeout(() => {
     if (undoStack[undoStack.length - 1] === v) return;
     undoStack.push(v);
     if (undoStack.length > 40) undoStack.shift();
+    histBtns();
   }, 500);
+  histBtns();
 }
+
+function histBtns() {
+  $('#btnUndo').disabled = undoStack.length < 2;
+  $('#btnRedo').disabled = !redoStack.length;
+}
+
+/** Put `v` in the body without disturbing the history stacks. */
+function setBody(v) {
+  undoLock = true;
+  F.body.value = v;
+  fire(F.body);
+  undoLock = false;
+  histBtns();
+}
+
 $('#btnUndo').addEventListener('click', () => {
   clearTimeout(undoT);
   if (undoStack.length < 2) { toast(t('toast.nothingUndo')); return; }
-  undoStack.pop();                       // the current value
-  const prev = undoStack[undoStack.length - 1];
-  undoLock = true;
-  F.body.value = prev;
-  fire(F.body);
-  undoLock = false;
+  redoStack.push(undoStack.pop());       // the current value
+  setBody(undoStack[undoStack.length - 1]);
   toast(t('toast.undone'));
+});
+
+$('#btnRedo').addEventListener('click', () => {
+  clearTimeout(undoT);
+  if (!redoStack.length) { toast(t('toast.nothingRedo')); return; }
+  const next = redoStack.pop();
+  undoStack.push(next);
+  setBody(next);
+  toast(t('toast.redone'));
 });
 
 /* ── inserting at the cursor ────────────────────────────────── */
@@ -220,10 +286,16 @@ function delSentence() {
   fire(el);
 }
 
+/** The number that continues the hand-numbered run above the cursor. */
+const numMark = () =>
+  nextNumMark(F.body.value.slice(0, F.body.selectionStart ?? F.body.value.length));
+
 const ACT = {
   text:  a => insertText(a.v),
   para:  () => insert('\n\n'),
+  nl:    () => insert('\n'),
   li:    () => insert(BULLET, { atLineStart: true }),
+  num:   () => insert(numMark(), { atLineStart: true }),
   // the Hindi danda has no place in an English letter
   danda: () => insert(LL() === 'en' ? '. ' : '। ', { eatSpace: true }),
   comma: () => insert(', ', { eatSpace: true }),
@@ -266,8 +338,10 @@ $('#btnVoiceHelp').addEventListener('click', () => {
 
 /* ── editor buttons & chips ─────────────────────────────────── */
 
-$('#btnBullet').addEventListener('click', () => { setTarget(F.body); insert(BULLET, { atLineStart: true }); });
-$('#btnPara').addEventListener('click', () => { setTarget(F.body); insert('\n\n'); });
+$('#btnBullet').addEventListener('click', () => { setTarget(F.body); ACT.li(); });
+$('#btnNum').addEventListener('click', () => { setTarget(F.body); ACT.num(); });
+$('#btnLine').addEventListener('click', () => { setTarget(F.body); ACT.nl(); });
+$('#btnPara').addEventListener('click', () => { setTarget(F.body); ACT.para(); });
 
 $('#btnSubject').addEventListener('click', () => {
   const L = current();
@@ -299,6 +373,7 @@ function go(name) {
   $$('.tab').forEach(el => el.classList.toggle('is-active', el.id === 'tab-' + name));
   $$('.tabbtn').forEach(b => b.classList.toggle('is-active', b.dataset.tab === name));
   if (name === 'view') { draw(); requestAnimationFrame(fitStage); }
+  if (name === 'write') requestAnimationFrame(fitMini);
   if (name === 'list') drawList();
   if (name !== 'write') voice.stop();
 }
@@ -315,34 +390,87 @@ $$('.tabbtn').forEach(b => b.addEventListener('click', () => {
 
 /* ── history ────────────────────────────────────────────────── */
 
+/** The month a letter belongs to, as "8/26" — the form क्रमांक already uses. */
+function monthOf(L) {
+  const p = toLatin(String(L.kramank || '')).match(/^\s*\d+\s*\/\s*(\d+)\s*\/\s*(\d+)/);
+  if (p) return `${+p[1]}/${p[2]}`;
+  const d = new Date(L.createdAt || Date.now());
+  return `${d.getMonth() + 1}/${String(d.getFullYear()).slice(-2)}`;
+}
+
+/* Devanagari has no case, but the क्रमांक may be typed in either set of
+   digits and names carry stops — fold both sides so "०८/२६" finds "08/26"
+   and "पीसीसी" finds "पी.सी.सी.". The undotted form is kept alongside the
+   plain one so "03/8" still matches a क्रमांक. */
+const norm = s => toLatin(String(s || '')).toLowerCase();
+const bare = s => norm(s).replace(/[.।,;:()\-–—\s]+/g, '');
+
+function matches(L, q) {
+  if (!q) return true;
+  const hay = [L.to, L.subject, L.body, L.kramank].join(' ');
+  return norm(hay).includes(q) || bare(hay).includes(bare(q));
+}
+
+function fillMonths(all) {
+  const sel = $('#fMonth');
+  const want = sel.value;
+  const months = [...new Set(all.map(monthOf))];
+  const opt = (v, label) => Object.assign(document.createElement('option'),
+                                          { value: v, textContent: label });
+  sel.replaceChildren(opt('', t('list.allMonths')), ...months.map(m => opt(m, m)));
+  sel.value = months.includes(want) ? want : '';
+}
+
 function drawList() {
   const wrap = $('#letterList');
-  const rows = state.letters.filter(l => !isEmpty(l) || l.id === state.openId);
+  const all = state.letters.filter(l => !isEmpty(l) || l.id === state.openId);
+  fillMonths(all);
+
+  const q = norm($('#fSearch').value.trim());
+  const month = $('#fMonth').value;
+  const rows = all.filter(l => matches(l, q) && (!month || monthOf(l) === month))
+                  // pinned letters stay on top; the rest newest first
+                  .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)
+                                  || (b.updatedAt || 0) - (a.updatedAt || 0));
   $('#listCount').textContent = t('list.count', { n: rows.length });
 
   if (!rows.length) {
     const d = document.createElement('div');
-    d.className = 'empty'; d.textContent = t('list.empty');
+    d.className = 'empty';
+    d.textContent = t(all.length ? 'list.noHits' : 'list.empty');
     wrap.replaceChildren(d);
     return;
   }
 
   wrap.replaceChildren(...rows.map(L => {
     const row = document.createElement('div');
-    row.className = 'lrow' + (L.id === state.openId ? ' is-open' : '');
+    row.className = 'lrow' + (L.id === state.openId ? ' is-open' : '')
+                           + (L.pinned ? ' is-pinned' : '');
 
     const main = document.createElement('div');
     main.className = 'lrow__main';
     const top = document.createElement('div');
     top.className = 'lrow__top';
-    top.append(Object.assign(document.createElement('span'), { textContent: L.kramank || '—' }),
-               Object.assign(document.createElement('span'), { textContent: L.dinank }),
+    top.append(Object.assign(document.createElement('span'),
+                 { textContent: `${t('field.ref')} ${L.kramank || '—'}` }),
+               Object.assign(document.createElement('span'),
+                 { textContent: `${t('field.date')} ${L.dinank}` }),
                Object.assign(document.createElement('span'),
                  { className: 'lrow__tag', textContent: L.lang === 'en' ? 'EN' : 'हिं' }));
     const txt = document.createElement('div');
     txt.className = 'lrow__txt';
     txt.textContent = (L.to.trim() ? L.to.trim() + ' — ' : '') + (preview(L.body) || t('list.blank'));
     main.append(top, txt);
+
+    const pin = document.createElement('button');
+    pin.className = 'lrow__act is-pin' + (L.pinned ? ' is-on' : '');
+    pin.textContent = L.pinned ? '★' : '☆';
+    pin.setAttribute('aria-label', t('list.pin'));
+    pin.addEventListener('click', ev => {
+      ev.stopPropagation();
+      togglePin(L.id);
+      drawList();
+    });
 
     const copy = document.createElement('button');
     copy.className = 'lrow__act'; copy.textContent = '⧉';
@@ -365,11 +493,14 @@ function drawList() {
       toast(t('toast.deleted'));
     });
 
-    row.append(main, copy, del);
+    row.append(main, pin, copy, del);
     row.addEventListener('click', () => { openLetter(L.id); fillForm(); go('write'); });
     return row;
   }));
 }
+
+$('#fSearch').addEventListener('input', drawList);
+$('#fMonth').addEventListener('change', drawList);
 
 /* ── new letter & templates ─────────────────────────────────── */
 
@@ -488,6 +619,32 @@ $('#fHeader').addEventListener('change', async e => {
     console.error(err);
     toast(t('toast.badFile'));
   } finally { busy(false); }
+});
+
+$('#fSign').addEventListener('change', async e => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  busy(true, 'busy.sign');
+  try {
+    const { url, w, h } = await shrink(file, 900);
+    await assets.set('sign', url);
+    signSrc = url;
+    // the signature is drawn 45 mm wide, so its height follows the scan
+    S.signH = Math.min(22, Math.max(8, Math.round(45 * (h / w))));
+    save(true); draw();
+    toast(t('toast.signSet'));
+  } catch (err) {
+    console.error(err);
+    toast(t('toast.badFile'));
+  } finally { busy(false); }
+});
+
+$('#btnSignReset').addEventListener('click', async () => {
+  await assets.del('sign');
+  signSrc = null;
+  draw();
+  toast(t('toast.signGone'));
 });
 
 $('#btnHeaderReset').addEventListener('click', async () => {
@@ -621,7 +778,7 @@ if (window.visualViewport) {
   vv.addEventListener('resize', onVV);
   vv.addEventListener('scroll', onVV);
 }
-window.addEventListener('resize', () => requestAnimationFrame(fitStage));
+window.addEventListener('resize', () => requestAnimationFrame(() => { fitStage(); fitMini(); }));
 
 /* ── go ─────────────────────────────────────────────────────── */
 
@@ -629,19 +786,30 @@ window.addEventListener('resize', () => requestAnimationFrame(fitStage));
   load();
   setUILang(state.settings.ui || 'hi');
 
-  [headerSrc, photoSrc, logoSrc] = await Promise.all([
+  [headerSrc, photoSrc, logoSrc, signSrc] = await Promise.all([
     assets.get('header').then(v => v || probeAny(['assets/header.jpg', 'assets/header.png'])),
     probeAny(['assets/photo.jpg', 'assets/photo.png']),
     probeAny(['assets/logo.png', 'assets/logo.jpg']),
+    assets.get('sign'),
   ]);
 
   fillSettings();
   setTarget(F.body);
+  setPreview(state.settings.showPreview !== false);
   fillForm();
   undoStack = [F.body.value];
+  histBtns();
 
   if (!voiceOK) F.body.placeholder = t('ph.bodyNoMic');
   if (!state.settings.seenTour) { drawTour(); $('#dlgTour').showModal(); }
+
+  /* Enter used to be swallowed inside a paragraph and now is not. Say so
+     once, and only to someone who actually has a letter it changes. */
+  if (!S.seenLineNote) {
+    if (state.letters.some(l => /\S\n[^\S\n]*\S/.test(l.body))) toast(t('toast.lineNote'));
+    S.seenLineNote = true;
+    save(true);
+  }
 
   window.addEventListener('beforeunload', () => save(true));
   document.addEventListener('visibilitychange', () => { if (document.hidden) save(true); });

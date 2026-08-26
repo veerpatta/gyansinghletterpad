@@ -78,11 +78,16 @@
           <span data-i18n="field.body">मुख्य भाग</span>
           <span class="toolbtns">
             <button type="button" class="tool" id="btnUndo" data-i18n="btn.undo">↶ वापस</button>
-            <button type="button" class="tool" id="btnBullet" data-i18n="btn.point">• बिंदु</button>
-            <button type="button" class="tool" id="btnPara" data-i18n="btn.para">¶ पैरा</button>
+            <button type="button" class="tool" id="btnRedo" data-i18n="btn.redo">↷ आगे</button>
           </span>
         </div>
         <textarea id="fBody" rows="8" data-i18n-ph="ph.body"></textarea>
+        <div class="toolbtns toolbtns--row">
+          <button type="button" class="tool" id="btnBullet" data-i18n="btn.point">• बिंदु</button>
+          <button type="button" class="tool" id="btnNum" data-i18n="btn.num">1. क्रम</button>
+          <button type="button" class="tool" id="btnLine" data-i18n="btn.line">⏎ लाइन</button>
+          <button type="button" class="tool" id="btnPara" data-i18n="btn.para">¶ पैरा</button>
+        </div>
         <div class="chips" id="snipChips"></div>
       </div>
 
@@ -104,6 +109,19 @@
           <button type="button" class="btn btn--ghost" id="btnSubject">विषय जोड़ें</button>
           <button type="button" class="btn btn--ghost" id="btnTemplates" data-i18n="btn.templates">टेम्पलेट</button>
         </div>
+      </div>
+
+      <!-- the letter as it will actually print, live. The surprise this app
+           used to spring — text reflowing on the page — is now visible while
+           it is still being typed. -->
+      <div class="card card--prev" id="prevCard">
+        <div class="field__lbl field__lbl--bar">
+          <span data-i18n="prev.title">जैसा छपेगा</span>
+          <!-- label flips hide/show, so fillForm() owns its text, not applyI18n -->
+          <button type="button" class="tool" id="btnPrevToggle">छिपाएँ</button>
+        </div>
+        <div class="ministage" id="miniStage"><div id="miniSheet"></div></div>
+        <div class="prevnote" id="prevNote" hidden></div>
       </div>
 
       <div class="spacer-lg"></div>
@@ -142,6 +160,10 @@
       <div class="listhead">
         <span id="listCount"></span>
         <button class="btn btn--sm btn--ghost" id="btnBackup" data-i18n="btn.backup">बैकअप</button>
+      </div>
+      <div class="listtools">
+        <input type="search" id="fSearch" data-i18n-ph="list.search" autocomplete="off">
+        <select id="fMonth" data-i18n-al="list.month"></select>
       </div>
       <div id="letterList"></div>
       <div class="spacer-lg"></div>
@@ -187,6 +209,13 @@
     </div>
     <label class="field"><span class="field__lbl" data-i18n="set.headH">हेडर की ऊँचाई (मिमी)</span>
       <input id="fHeaderH" type="number" min="20" max="90" step="1"></label>
+
+    <h4 data-i18n="set.sign">हस्ताक्षर</h4>
+    <p class="hint" data-i18n="set.signHint"></p>
+    <div class="row2">
+      <label class="btn btn--ghost btn--wide"><span data-i18n="set.signPick">हस्ताक्षर चुनें</span><input type="file" id="fSign" accept="image/*" hidden></label>
+      <button class="btn btn--ghost" id="btnSignReset" data-i18n="set.signDrop">हटाएँ</button>
+    </div>
 
     <h4 data-i18n="set.pdf">PDF</h4>
     <label class="switch"><input type="checkbox" id="fHiQ" checked><span data-i18n="set.hiQ"></span></label>

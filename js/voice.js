@@ -18,8 +18,13 @@ const CMD_DEFS = [
   { k: 'stop',  re: 'बंद\\s*करो|बन्द\\s*करो|रुक\\s*जाओ|माइक\\s*बंद|stop\\s+listening' },
   { k: 'del',   re: 'पिछला\\s*हटाओ|पिछला\\s*मिटाओ|गलत\\s*हुआ|मिटाओ|delete\\s+that' },
   { k: 'li',    re: 'अगला\\s*बिंदु|अगला\\s*बिन्दु|नया\\s*बिंदु|नया\\s*बिन्दु|बुलेट|next\\s+point' },
+  { k: 'num',   re: 'अगला\\s*नंबर|अगला\\s*क्रमांक|अगली\\s*संख्या|क्रम\\s*संख्या|' +
+                    'next\\s+number|numbered\\s+point' },
+  /* one Enter, not two — a single line break now means something on the page */
+  { k: 'nl',    re: 'नई\\s*लाइन|नयी\\s*लाइन|नई\\s*पंक्ति|नयी\\s*पंक्ति|अगली\\s*लाइन|' +
+                    'new\\s+line|next\\s+line' },
   { k: 'para',  re: 'नया\\s*पैराग्राफ|नयी\\s*पैराग्राफ|नई\\s*पैराग्राफ|नया\\s*अनुच्छेद|' +
-                    'नई\\s*लाइन|नयी\\s*लाइन|नई\\s*पंक्ति|new\\s+paragraph|new\\s+line' },
+                    'new\\s+paragraph' },
   { k: 'danda', re: 'पूर्ण\\s*विराम|पूर्णविराम|फुल\\s*स्टॉप|full\\s+stop' },
   { k: 'comma', re: 'अल्प\\s*विराम|अल्पविराम|कॉमा|comma' },
   { k: 'qm',    re: 'प्रश्नवाचक\\s*चिन्ह|प्रश्न\\s*चिन्ह|प्रश्नवाचक|question\\s+mark' },

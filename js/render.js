@@ -145,22 +145,45 @@ function contPage(n, o) {
 
 const bodyOf = page => page.querySelector('.bodyin');
 
+const lineNode = l => el('span', 'ln' + (l.auto ? ' ln--auto' : ''), l.text);
+const pNode = () => el('p', 'blk blk--p');
+
 function blockNode(b, o) {
   if (b.type === 'li') {
     const n = el('div', 'blk blk--li');
-    n.append(el('span', 'num', digits(String(b.n), o.devDigits)), el('span', 'txt', b.text));
+    n.append(el('span', 'num', digits(String(b.mark ?? b.n), o.devDigits)),
+             el('span', 'txt', b.text));
     return n;
   }
-  return el('p', 'blk blk--p', b.text);
+  /* One span per line the writer typed. Each is its own line-box run, so
+     justification stops at their break instead of stretching the line in
+     front of it, and their own leading spaces survive (white-space: pre-wrap). */
+  const p = pNode();
+  for (const l of b.lines) p.append(lineNode(l));
+  return p;
 }
+
+/* relax() shares leftover height between blocks. A letter typed as one
+   hand-broken paragraph is a single block, which would leave it nothing to
+   work with — so a paragraph's own line breaks count too, at half weight,
+   matching the CSS that halves the gap between them. */
+const gapUnits = bs =>
+  bs.reduce((n, b) => n + (b.type === 'p' ? 1 + (b.lines.length - 1) * 0.5 : 1), 0);
 
 function footNode(L, o) {
   const T = lbl(o);
   const foot = el('div', 'foot');
 
   const sign = el('div', 'sign');
+  const space = el('div', 'sign__space');
+  if (o.signSrc) {
+    const img = el('div', 'sign__img');
+    /* a background image, not an <img>: pdf.js only waits for those to decode */
+    img.style.backgroundImage = `url("${o.signSrc.replace(/"/g, '\\"')}")`;
+    space.append(img);
+  }
   sign.append(
-    el('div', 'sign__space'),
+    space,
     el('div', 'sign__t1', T.signRole),
     el('div', 'sign__t2', T.signOrg),
     el('div', 'sign__t3', T.signPlace),
@@ -195,7 +218,7 @@ function tryOnePage(host, L, o, size) {
   page.append(footNode(L, o));
   host.replaceChildren(page);
   if (overflows(page)) return null;
-  relax(host, page, o.blocks.length);
+  relax(host, page, gapUnits(o.blocks));
   return page;
 }
 
@@ -229,41 +252,37 @@ function paginate(host, L, o) {
     pages.push(page); host.append(page);
   };
 
-  const place = node => {
-    body.append(node);
-    if (overflows(page)) { node.remove(); nextPage(); body.append(node); }
+  /* A paragraph flows line by line, so a page break always lands on a break
+     the writer typed. The only place text is ever re-cut is a single typed
+     line taller than a whole sheet. */
+  const flowP = b => {
+    let p = pNode();
+    body.append(p);
+    const put = (l, mayCut = true) => {
+      const ln = lineNode(l);
+      p.append(ln);
+      if (!overflows(page)) return;
+      ln.remove();
+      if (!p.childElementCount) p.remove();
+      nextPage();
+      p = pNode();
+      body.append(p);
+      p.append(ln);
+      if (!overflows(page) || !mayCut) return;
+      ln.remove();
+      const parts = sentences(l.text);
+      if (parts.length < 2) { p.append(ln); return; }
+      for (const s of parts) put({ text: s, auto: false }, false);
+    };
+    for (const l of b.lines) put(l);
+    if (!p.childElementCount) p.remove();
   };
 
   for (const b of o.blocks) {
+    if (b.type === 'p') { flowP(b); continue; }
     const node = blockNode(b, o);
     body.append(node);
-    if (!overflows(page)) continue;
-    node.remove();
-
-    // a paragraph too tall for a whole sheet has to break mid-way
-    if (b.type === 'p') {
-      const parts = sentences(b.text);
-      if (parts.length > 1) {
-        let buf = [];
-        const flush = () => {
-          if (!buf.length) return;
-          place(blockNode({ type: 'p', text: buf.join(' ') }, o));
-          buf = [];
-        };
-        for (const s of parts) {
-          buf.push(s);
-          const probe = blockNode({ type: 'p', text: buf.join(' ') }, o);
-          body.append(probe);
-          const bad = overflows(page);
-          probe.remove();
-          if (bad) { buf.pop(); flush(); nextPage(); buf = [s]; }
-        }
-        flush();
-        continue;
-      }
-    }
-    nextPage();
-    body.append(node);
+    if (overflows(page)) { node.remove(); nextPage(); body.append(node); }
   }
 
   const foot = footNode(L, o);
@@ -281,14 +300,28 @@ function paginate(host, L, o) {
  */
 export function layout(host, letter, opts) {
   const o = { ...opts, blocks: parseBlocks(letter.body) };
-  if (o.devDigits) for (const b of o.blocks) b.text = digits(b.text, true);
+  if (o.devDigits) for (const b of o.blocks) {
+    if (b.type === 'li') b.text = digits(b.text, true);
+    else for (const ln of b.lines) ln.text = digits(ln.text, true);
+  }
 
   host.style.setProperty('--head-h', (o.headerH || 42) + 'mm');
+  host.style.setProperty('--sign-h', (o.signH || 18) + 'mm');
 
   if (letter.fit) {
-    for (const size of FIT_SIZES) {
-      const page = tryOnePage(host, letter, o, size);
-      if (page) return { pages: [page], size };
+    /* FIT_SIZES descends and "fits" is monotone along it, so a binary search
+       finds the largest size that fits in ~5 passes instead of up to 13 —
+       which matters now that this runs behind the live preview as you type. */
+    let lo = 0, hi = FIT_SIZES.length - 1, best = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (tryOnePage(host, letter, o, FIT_SIZES[mid])) { best = mid; hi = mid - 1; }
+      else lo = mid + 1;
+    }
+    if (best >= 0) {
+      // re-run the winner so the host is left holding it
+      const page = tryOnePage(host, letter, o, FIT_SIZES[best]);
+      if (page) return { pages: [page], size: FIT_SIZES[best] };
     }
   } else {
     const page = tryOnePage(host, letter, o, BASE_SIZE);
@@ -299,7 +332,7 @@ export function layout(host, letter, opts) {
 
 /** Mirror the freshly-laid-out pages into the visible preview. */
 export function mirror(host, sheet) {
-  for (const v of ['--body-size', '--head-h', '--blk-gap']) {
+  for (const v of ['--body-size', '--head-h', '--blk-gap', '--sign-h']) {
     sheet.style.setProperty(v, host.style.getPropertyValue(v));
   }
   sheet.replaceChildren(...[...host.children].map(p => p.cloneNode(true)));

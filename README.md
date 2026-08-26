@@ -20,14 +20,22 @@ Phone-first. No account, no server, no cost. Everything stays on the device.
 
    | बोलिए | होगा |
    |---|---|
-   | नया पैराग्राफ | नई लाइन से नया अनुच्छेद |
+   | नई लाइन | उसी अनुच्छेद में अगली पंक्ति |
+   | नया पैराग्राफ | एक खाली लाइन छोड़कर नया अनुच्छेद |
    | अगला बिंदु | ①②③ वाली सूची में अगला नाम |
+   | अगला नंबर | 1- 2- वाली गिनती में अगली पंक्ति |
    | पूर्ण विराम | । |
    | अल्पविराम | , |
    | पिछला हटाओ | आख़िरी वाक्य मिट जाएगा |
    | बंद करो | माइक बंद |
 
+   लिखते‑लिखते नीचे **जैसा छपेगा** में पूरा पत्र वैसा ही दिखता रहेगा जैसा छपेगा —
+   कहीं कुछ बदलकर नहीं छपता।
+
 4. **देखें** में पूरा पत्र लेटरहेड पर दिखेगा → **PDF** दबाकर फ़ाइल सहेजें, या **भेजें** दबाकर सीधे WhatsApp पर भेजें।
+
+5. **पत्र** में ऊपर की पट्टी से नाम, विषय या क्रमांक से पुराना पत्र खोजें, महीने से
+   छाँटें, और ज़रूरी पत्र पर **☆** दबाकर उसे हमेशा सबसे ऊपर रखें।
 
 > अगर 🎤 बटन न दिखे (iPhone / Firefox), तो कीबोर्ड के अपने 🎤 बटन से बोलकर लिखें — वह हर जगह चलता है।
 
@@ -45,6 +53,10 @@ Phone-first. No account, no server, no cost. Everything stays on the device.
    **या** ऐप में ⚙️ **सेटिंग → हेडर चुनें** से फ़ोन से ही चुन लें (कोई कोड बदलने की ज़रूरत नहीं)।
 
 अगर प्रिंटर के पास मूल डिज़ाइन (PDF / CDR / AI) हो तो वह सबसे अच्छा रहेगा।
+
+**हस्ताक्षर:** ⚙️ सेटिंग → **हस्ताक्षर चुनें** से हस्ताक्षर की साफ़ फ़ोटो चुन लें —
+वह “अध्यक्ष” के ऊपर छप जाएगी और पत्र सीधे भेजने लायक बनेगा। फ़ोटो सिर्फ़ इसी फ़ोन में
+रहती है (IndexedDB), बैकअप JSON में नहीं जाती।
 
 `assets/header.*` मिलते ही CSS वाला हेडर अपने‑आप बंद हो जाएगा और स्कैन लग जाएगा।
 फ़ोटो या चिह्न बदलना हो तो `assets/photo.jpg` / `assets/logo.png` को बदल दें —
@@ -83,8 +95,13 @@ The **masthead stays Hindi in both**, because the printed pad is Hindi.
   the letter's language. Users do not discover these otherwise.
 - **Undo** — a visible ↶ button. Phones have no Ctrl+Z, and dictation does go
   wrong.
+- **Live preview** — *जैसा छपेगा* under the editor shows the real sheet as it is
+  typed, so the printed result is never a surprise. It warns when the letter will
+  spill to a second page, or when auto-fit has had to shrink the type.
 - **Duplicate a letter** — ⧉ in the history list. "Same as last time" is how
   these letters actually get written.
+- **Find an old letter** — search by name, subject or क्रमांक (either set of
+  digits, and `पीसीसी` finds `पी.सी.सी.`), filter by month, ☆ to pin.
 - **Install prompt** — a one-tap *फ़ोन में लगाएँ* button when the browser
   offers it, instead of hunting through the ⋮ menu.
 - Destructive actions confirm; every message is plain language, never an error
@@ -104,6 +121,30 @@ The **प्रिंट** button is the vector escape hatch: `window.print()` w
 `@page { size: A4; margin: 0 }` gives sharp, selectable, searchable Hindi
 through the phone's own *Save as PDF*.
 
+### What you type is what prints
+
+Every newline in मुख्य भाग is a line break on the page; a blank line is a
+paragraph break. `parseBlocks()` turns a paragraph into a list of lines and
+`render.js` gives each one its own `<span class="ln">`. They are block-level, so
+justification ends at the writer's break instead of stretching the line in front
+of it, and `white-space: pre-wrap` keeps the spaces they typed in front of a
+line. The traditional 10 mm first-line indent goes to **one** line per paragraph
+— the first, or the second when the first is a salutation like `महोदय,`, which
+opens flush left — and never to a line the writer indented themselves.
+
+A line beginning `• ` or `- ` is a list item, as before. So is a line the writer
+numbered by hand (`1-`, `२.`, `3)`), which keeps the number they typed rather
+than being renumbered. Two guards stop prose being mangled: a separator is
+required, so `2 लाख रुपये` and `25/8/26` are never touched, and a numbered line
+only counts inside a **run of two or more**, so a lone `3. मार्च को बैठक …` stays
+prose. The live preview in लिखें is the backstop — a misread is visible while it
+is still being typed.
+
+This was not always so: single newlines used to be joined with a space, which
+turned a list of six names into one justified paragraph. Old letters are not
+rewritten — the editor had been showing those breaks all along — but a returning
+user gets one toast saying Enter now means Enter.
+
 ### Why the editor is textareas, not contenteditable
 
 Plain `<textarea>` means **Gboard's mic button works**, so Hindi dictation
@@ -113,12 +154,20 @@ that pagination is ours to control rather than the browser's.
 
 ### Auto-fit
 
-`js/render.js` picks the **largest** body size from 19px down to 13px that
-still fits one sheet, then feeds part of the leftover height back as
+`js/render.js` **binary-searches** the largest body size from 19px down to 13px
+that still fits one sheet — "fits" is monotone along a descending list, so ~5
+passes replace up to 13, which matters now that the layout runs behind the live
+preview on every keystroke. It then feeds part of the leftover height back as
 inter-block padding (capped) so a short letter breathes instead of leaving a
 dead slab above the signature. Only if 13px still overflows does it paginate —
 continuation pages get a slim text header and `पृष्ठ 2`, and the signature and
-सूचनार्थ प्रेषित blocks always land on the last page.
+सूचनार्थ प्रेषित blocks always land on the last page. A page break lands on a
+line the writer typed; the only place text is ever re-cut is a single typed line
+taller than a whole sheet, which falls back to breaking at sentence ends.
+
+The लिखें tab's live preview costs nothing extra: this layout pass already ran,
+whichever tab is showing, so the preview is one more `mirror()` clone of the
+finished pages.
 
 Everything is built and measured inside `#capture`, an offscreen host that is
 always laid out; the visible preview receives finished clones. Measuring inside
@@ -127,8 +176,10 @@ a hidden tab would return zero heights.
 ### Storage
 
 `localStorage` holds the letters, settings, address book and correction
-dictionary. Images (the header scan) go to **IndexedDB** — a data-URL in
-localStorage would blow the 5 MB quota and take the letters down with it.
+dictionary. Images (the header scan and the signature) go to **IndexedDB** — a
+data-URL in localStorage would blow the 5 MB quota and take the letters down
+with it. That also means the JSON backup carries the letters but **not** the
+images; the settings sheet says so.
 
 क्रमांक auto-increments per month (`01/8/26` → `02/8/26`) from the existing letters.
 

@@ -81,45 +81,119 @@ export function applyDict(s, pairs) {
 
 export const BULLET = '• ';
 
+/* A line the writer marked as a list item. `-` needs a following space, so a
+   dash used as punctuation ("आमेट — जिला") is not mistaken for a bullet. */
+const BUL_RE  = /^[ \t]*[•*][ \t]*/;
+const DASH_RE = /^[ \t]*-[ \t]+/;
+/* "1-", "2.", "३)" — an explicit separator is required and a digit may not
+   follow it, so "2 लाख रुपये", "25/8/26" and "10-12 लोग" are all left alone. */
+const NUM_RE  = /^[ \t]*([0-9०-९]{1,3})[ \t]*[-–—.)।:][ \t]*(?=[^\s0-9०-९])/;
+/* "महोदय," · "Respected Sir," · "भवदीय," — an opener, not a paragraph. */
+const SALUT_RE = /^.{0,40}[,:]$/;
+
 /**
- * The editor is a plain textarea. A line starting with "• " becomes a
- * circled-number item; everything else is a paragraph. Blank lines split
- * paragraphs. Numbering restarts after each paragraph.
+ * The editor is a plain textarea and what it shows is what prints:
+ *   • every newline is a line break
+ *   • a blank line starts a new paragraph
+ *   • "• " / "- " is a list item, numbered ①②③
+ *   • a run of two or more hand-numbered lines ("1-", "2-", …) is a list too,
+ *     keeping the numbers the writer typed
+ *
+ * A paragraph is a list of lines, each keeping the whitespace typed in front
+ * of it, so hand-laid-out text survives to the page. `auto` marks the one line
+ * per paragraph that gets the traditional first-line indent.
+ *
+ * @returns {Array<{type:'p', lines:Array<{text:string,auto:boolean}>}
+ *                |{type:'li', text:string, mark?:string, n?:number}>}
  */
 export function parseBlocks(text) {
-  const blocks = [];
-  let para = [];
-  const flush = () => {
-    const t = para.join(' ').trim();
-    if (t) blocks.push({ type: 'p', text: t });
-    para = [];
-  };
-  for (const raw of String(text || '').split('\n')) {
-    const line = raw.trim();
-    if (/^[•\-*]\s*/.test(line)) {
-      flush();
-      const t = line.replace(/^[•\-*]\s*/, '').trim();
-      if (t) blocks.push({ type: 'li', text: t });
-    } else if (!line) {
-      flush();
-    } else {
-      para.push(line);
+  /* 1 · classify every line on its own */
+  const marks = String(text || '').split('\n').map(raw => {
+    const line = raw.replace(/[ \t]+$/, '');
+    if (!line.trim()) return { k: 'blank' };
+    if (BUL_RE.test(line))  return { k: 'bul', item: line.replace(BUL_RE, '').trim() };
+    if (DASH_RE.test(line)) return { k: 'bul', item: line.replace(DASH_RE, '').trim() };
+    const m = line.match(NUM_RE);
+    if (m) return { k: 'num?', mark: toLatin(m[1]), item: line.slice(m[0].length).trim(), line };
+    return { k: 'text', line };
+  });
+
+  /* 2 · a hand-numbered line only counts as a list item inside a run of two
+         or more. A lone "3. मार्च को बैठक …" is prose and must stay prose.
+         One blank line between items does not break the run. */
+  for (let i = 0; i < marks.length; i++) {
+    if (marks[i].k !== 'num?') continue;
+    const run = [i];
+    let j = i + 1, gap = 0;
+    while (j < marks.length) {
+      if (marks[j].k === 'num?') { run.push(j); gap = 0; j++; continue; }
+      if (marks[j].k === 'blank' && !gap) { gap = 1; j++; continue; }
+      break;
     }
+    const isList = run.length > 1;
+    for (const x of run) marks[x].k = isList ? 'num' : 'text';
+    i = j - 1;
+  }
+
+  /* 3 · gather the lines into blocks */
+  const blocks = [];
+  let lines = [];
+  const flush = () => {
+    if (lines.length) { markIndent(lines); blocks.push({ type: 'p', lines }); }
+    lines = [];
+  };
+  for (const e of marks) {
+    if (e.k === 'blank') { flush(); continue; }
+    if (e.k === 'bul' || e.k === 'num') {
+      flush();
+      if (e.item) blocks.push(e.k === 'num'
+        ? { type: 'li', text: e.item, mark: e.mark }
+        : { type: 'li', text: e.item });
+      continue;
+    }
+    lines.push({ text: e.line, auto: false });
   }
   flush();
-  // number the list items, restarting after any paragraph
+
+  /* 4 · number the bullets, restarting after any paragraph. Hand-numbered
+         items keep the number that was typed and are never renumbered. */
   let n = 0;
   for (const b of blocks) {
-    if (b.type === 'li') b.n = ++n; else n = 0;
+    if (b.type !== 'li' || b.mark != null) { n = 0; continue; }
+    b.n = ++n;
   }
+
   return blocks;
+}
+
+/**
+ * The traditional first-line indent, given to at most one line per paragraph:
+ * the first one — or the second, when the first is a salutation such as
+ * "महोदय,", which opens flush left. A line the writer indented themselves
+ * keeps their indentation and is never given the automatic one on top.
+ */
+function markIndent(lines) {
+  const salut = i => SALUT_RE.test(lines[i].text.trim());
+  const i = (lines.length > 1 && salut(0)) ? 1 : 0;
+  if (!/^[ \t]/.test(lines[i].text) && !salut(i)) lines[i].auto = true;
+}
+
+/** Next number for the hand-numbered run the cursor sits at the end of. */
+export function nextNumMark(before) {
+  const lines = String(before || '').split('\n');
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const m = lines[i].match(NUM_RE);
+    if (m) return (Number(toLatin(m[1])) + 1) + '. ';
+    if (lines[i].trim()) break;
+  }
+  return '1. ';
 }
 
 export function splitLines(text) {
   return String(text || '').split('\n').map(s => s.trim()).filter(Boolean);
 }
 
-/** Break a long paragraph at sentence ends so it can span two pages. */
+/** Break a long line at sentence ends so it can span two pages. */
 export function sentences(text) {
   const parts = String(text).split(/(?<=[।?!])\s+/).filter(Boolean);
   return parts.length ? parts : [String(text)];

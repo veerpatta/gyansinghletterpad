@@ -76,8 +76,10 @@ export const DICT_SEED = {
 /** Spoken commands, shown in the in-app help sheet. */
 export const VOICE_HELP = {
   hi: [
-    ['नया पैराग्राफ', 'नई लाइन से नया अनुच्छेद'],
+    ['नई लाइन', 'उसी अनुच्छेद में अगली पंक्ति'],
+    ['नया पैराग्राफ', 'एक खाली लाइन छोड़कर नया अनुच्छेद'],
     ['अगला बिंदु', '①②③ वाली सूची में अगला नाम'],
+    ['अगला नंबर', '1- 2- वाली गिनती में अगली पंक्ति'],
     ['पूर्ण विराम', '।'],
     ['अल्पविराम', ','],
     ['प्रश्नवाचक', '?'],
@@ -85,8 +87,10 @@ export const VOICE_HELP = {
     ['बंद करो', 'माइक बंद'],
   ],
   en: [
+    ['new line', 'next line in the same paragraph'],
     ['new paragraph', 'starts a fresh paragraph'],
     ['next point', 'adds the next ①②③ list item'],
+    ['next number', 'adds the next 1- 2- numbered line'],
     ['full stop', '.'],
     ['comma', ','],
     ['question mark', '?'],

@@ -165,10 +165,18 @@
    breathes instead of leaving one dead slab above the signature.
    Padding, not margin, so it simply adds to the rules below. */
 .blk + .blk { padding-top: var(--blk-gap, 0px); }
-.blk--p { text-indent: 10mm; text-align: justify; text-justify: inter-word; }
+.blk--p { text-align: justify; text-justify: inter-word; }
+/* Every Enter the writer pressed is a line of its own. Each .ln is its own
+   line-box run, so justification ends at their break rather than stretching
+   the line in front of it, and pre-wrap keeps the spaces they typed. */
+.blk--p > .ln { display: block; white-space: pre-wrap; text-indent: 0; }
+/* the traditional first-line indent, on the one line parseBlocks marked */
+.blk--p > .ln--auto { text-indent: 10mm; }
+/* the slack relax() feeds back is shared with the writer's own line breaks */
+.blk--p > .ln + .ln { padding-top: calc(var(--blk-gap, 0px) * .5); }
 /* English official correspondence is block style — no first-line indent,
    and a little more air between paragraphs to compensate */
-.page--en .blk--p { text-indent: 0; }
+.page--en .blk--p > .ln--auto { text-indent: 0; }
 .page--en .blk--p + .blk--p { margin-top: 3mm; }
 .page--en { line-height: 1.7; }
 .blk--p + .blk--p { margin-top: 1.5mm; }
@@ -208,7 +216,15 @@
   font-size: .93em;
 }
 .sign { grid-column: 2; grid-row: 1; text-align: center; line-height: 1.5; }
-.sign__space { height: 20mm; }
+/* the height is fixed whether or not a signature scan is set, so the
+   सूचनार्थ प्रेषित block opposite stays level with अध्यक्ष either way */
+.sign__space { height: 20mm; display: flex; align-items: flex-end; justify-content: center; }
+.sign__img {
+  width: 100%;
+  height: var(--sign-h, 18mm);
+  background: center bottom / contain no-repeat;
+  mix-blend-mode: multiply;     /* a white-backed scan sits on the paper, not over it */
+}
 .sign__t1 { font-weight: 700; }
 .sign__t2, .sign__t3 { font-size: .93em; color: var(--ink-soft); }
 

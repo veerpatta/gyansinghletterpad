@@ -99,12 +99,16 @@ input:focus, textarea:focus { outline: 2px solid var(--nav-2); outline-offset: -
 textarea.is-target { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255,153,51,.22); }
 
 .toolbtns { display: flex; gap: 6px; }
+/* the insert buttons sit under the textarea — four of them will not fit
+   beside the label on a 360px phone */
+.toolbtns--row { flex-wrap: wrap; margin-top: 8px; }
 .tool {
   font: inherit; font-size: 12px; font-weight: 700;
   padding: 5px 10px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--line); background: var(--bg); color: var(--txt);
 }
 .tool:active { background: var(--nav); color: #fff; }
+.tool[disabled] { opacity: .38; pointer-events: none; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip {
@@ -211,7 +215,33 @@ textarea.is-target { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255
   background: var(--bg); padding: 6px 12px; border-radius: 999px;
 }
 
+/* ── live preview inside लिखें ────────────────────────────────
+   The same finished pages the देखें tab shows, cloned and scaled down, so
+   the printed shape of the letter is never a surprise. */
+.ministage {
+  /* tall enough to read the shape of the letter, capped so a three-page one
+     scrolls inside the card instead of swallowing the whole tab */
+  max-height: 62dvh; overflow-y: auto; overscroll-behavior: contain;
+  border-radius: 10px; background: #7b818c; cursor: pointer;
+}
+@media (prefers-color-scheme: dark) { .ministage { background: #0c0e12; } }
+.ministage #miniSheet { width: 210mm; transform-origin: top left; }
+.ministage .page { box-shadow: 0 2px 10px rgba(0,0,0,.22); }
+.ministage .page + .page { margin-top: 3mm; }
+.card--prev.is-off .ministage, .card--prev.is-off .prevnote { display: none; }
+.prevnote {
+  margin-top: 8px; font-size: 12.5px; font-weight: 700; line-height: 1.5;
+  color: var(--danger);
+}
+
 /* ── history list ────────────────────────────────────────────── */
+.listtools { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
+.listtools input[type=search] { margin: 0; }
+.listtools select {
+  font: inherit; font-size: 14px; color: var(--txt); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 10px; padding: 10px 8px;
+}
+
 .listhead { display: flex; align-items: center; justify-content: space-between;
   font-size: 13px; color: var(--txt-dim); font-weight: 700; padding: 0 2px 8px; }
 .lrow {
@@ -220,6 +250,8 @@ textarea.is-target { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(255
   border-radius: var(--r); padding: 12px; margin-bottom: 8px; cursor: pointer;
 }
 .lrow.is-open { border-color: var(--nav); box-shadow: 0 0 0 2px rgba(13,43,107,.14); }
+.lrow.is-pinned { border-left: 3px solid var(--accent); }
+.lrow__act.is-pin.is-on { color: var(--accent); }
 .lrow__main { flex: 1 1 auto; min-width: 0; }
 .lrow__top { display: flex; gap: 8px; font-size: 12px; color: var(--txt-dim); font-weight: 700; }
 .lrow__txt { font-size: 14.5px; margin-top: 3px;

@@ -9,7 +9,7 @@ import { CC_DEFAULT, BOOK, DICT_SEED } from './templates.js';
 import { shortDate, nextKramank } from './format.js';
 
 const KEY = 'gsl.v1';
-export const VERSION = '1.0.0';
+export const VERSION = '1.1.0';
 
 const blank = (lang = 'hi') => ({
   id: 'L' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -23,6 +23,7 @@ const blank = (lang = 'hi') => ({
   cc: CC_DEFAULT[lang],
   showCc: true,
   fit: true,
+  pinned: false,
   createdAt: Date.now(),
   updatedAt: Date.now(),
 });
@@ -38,7 +39,10 @@ const defaults = () => ({
     hiQ: true,
     devDigits: false,
     headerH: 42,
+    signH: 18,
     seenTour: false,
+    seenLineNote: false,
+    showPreview: true,
     book: { hi: BOOK.hi.join('\n'), en: BOOK.en.join('\n') },
     dict: { hi: DICT_SEED.hi, en: DICT_SEED.en },
   },
@@ -57,6 +61,8 @@ export function load() {
       state.openId = d.openId || null;
       Object.assign(state.settings, d.settings || {});
       migrate();
+    } else {
+      state.settings.seenLineNote = true;      // nothing old to warn about
     }
   } catch (e) {
     console.warn('[store] load failed, starting fresh', e);
@@ -97,7 +103,10 @@ function migrate() {
   for (const key of ['book', 'dict']) {
     if (typeof s[key] === 'string') s[key] = { hi: s[key], en: defaults().settings[key].en };
   }
-  for (const l of state.letters) if (!l.lang) l.lang = 'hi';
+  for (const l of state.letters) {
+    if (!l.lang) l.lang = 'hi';
+    if (typeof l.pinned !== 'boolean') l.pinned = false;
+  }
 }
 
 export function newLetter(push = true, lang = state.settings.lastLetterLang || 'hi') {
@@ -123,6 +132,15 @@ export function duplicateLetter(id) {
   state.openId = l.id;
   save();
   return l;
+}
+
+/** Keep a letter at the top of the history — "the one I always copy". */
+export function togglePin(id) {
+  const l = state.letters.find(x => x.id === id);
+  if (!l) return false;
+  l.pinned = !l.pinned;
+  save();
+  return l.pinned;
 }
 
 export function openLetter(id) {
